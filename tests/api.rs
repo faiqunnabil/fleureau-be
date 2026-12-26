@@ -174,7 +174,22 @@ async fn one_address_cannot_block_the_others() {
         assert_eq!(register("192.0.2.1").await, StatusCode::CREATED);
     }
     assert_eq!(register("192.0.2.1").await, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(
+        register("::ffff:192.0.2.1").await,
+        StatusCode::TOO_MANY_REQUESTS
+    );
     assert_eq!(register("192.0.2.2").await, StatusCode::CREATED);
+    for last in 0..10 {
+        assert_eq!(
+            register(&format!("2001:db8::{last}")).await,
+            StatusCode::CREATED
+        );
+    }
+    assert_eq!(
+        register("2001:db8::ffff").await,
+        StatusCode::TOO_MANY_REQUESTS
+    );
+    assert_eq!(register("2001:db8:0:1::1").await, StatusCode::CREATED);
 }
 
 #[tokio::test]

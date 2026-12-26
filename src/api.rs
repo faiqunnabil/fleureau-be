@@ -11,6 +11,7 @@ use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::HashMap;
+use std::net::IpAddr;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use tower_http::timeout::TimeoutLayer;
@@ -19,10 +20,11 @@ use tower_http::trace::TraceLayer;
 const BODY_LIMIT: usize = 256 * 1024;
 const MAX_PLOTS: usize = 1_000;
 const GARDEN_CELLS: u16 = 91;
-/// Per minute: new phones from one address, code calls from one phone, and guesses from everyone.
+/// Attempts per minute. With 2^30 codes, the total only has to stop a crowd.
 const REGISTRATIONS_PER_ADDRESS: u32 = 10;
 const CODE_CALLS_PER_DEVICE: u32 = 10;
-const GUESSES_IN_TOTAL: u32 = 300;
+const GUESSES_PER_ADDRESS: u32 = 20;
+const GUESSES_IN_TOTAL: u32 = 3_000;
 const MAX_DAY_ML: u32 = 10_000;
 
 type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
@@ -233,13 +235,24 @@ async fn health(State(app): State<App>) -> Result<StatusCode, ApiError> {
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// The reverse proxy has to set `X-Real-IP`, otherwise all callers count as one address.
-async fn register(State(app): State<App>, headers: HeaderMap) -> Result<Response, ApiError> {
+/// The caller's network, as the reverse proxy reports it in `X-Real-IP`. One IPv6 customer owns a
+/// whole /64, so that counts as one. Without the header, all callers share one network.
+fn network(headers: &HeaderMap) -> String {
     let address = headers
         .get("x-real-ip")
         .and_then(|value| value.to_str().ok())
-        .unwrap_or_default();
-    app.spend_attempt(format!("register {address}"), REGISTRATIONS_PER_ADDRESS)?;
+        .and_then(|value| value.parse::<IpAddr>().ok())
+        .map(|address| address.to_canonical());
+    match address {
+        Some(IpAddr::V6(address)) => format!("{:x}", address.to_bits() >> 64),
+        Some(IpAddr::V4(address)) => address.to_string(),
+        None => "unknown".to_owned(),
+    }
+}
+
+async fn register(State(app): State<App>, headers: HeaderMap) -> Result<Response, ApiError> {
+    let network = network(&headers);
+    app.spend_attempt(format!("register {network}"), REGISTRATIONS_PER_ADDRESS)?;
     let token = store::new_token()?;
     let (saved, now) = (token.clone(), app.now());
     app.with_store(move |store| store.register(&saved, now))
@@ -269,9 +282,12 @@ async fn invite(State(app): State<App>, device: Device) -> Result<Response, ApiE
 async fn join(
     State(app): State<App>,
     device: Device,
+    headers: HeaderMap,
     Json(request): Json<JoinRequest>,
 ) -> Result<StatusCode, ApiError> {
     app.spend_attempt(format!("code {}", device.id), CODE_CALLS_PER_DEVICE)?;
+    let network = network(&headers);
+    app.spend_attempt(format!("guess {network}"), GUESSES_PER_ADDRESS)?;
     app.spend_attempt("guess".to_owned(), GUESSES_IN_TOTAL)?;
     let code = request.code.trim().to_ascii_uppercase();
     let now = app.now();
