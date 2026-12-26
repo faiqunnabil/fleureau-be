@@ -1,0 +1,12 @@
+# Changelog
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+### Added
+
+- Pairing of two phones with a six-character code that works for ten minutes.
+- Sync of each person's day and of one shared garden.
+- Pokes, at most one per person every 30 minutes, with an optional push through Firebase.
+- Leaving, which deletes everything the couple shared on the server.
