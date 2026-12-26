@@ -141,16 +141,40 @@ async fn a_code_works_for_ten_minutes() {
 #[tokio::test]
 async fn guessing_codes_is_slowed_down() {
     let server = Server::new();
-    let ben = server.device().await;
-    for _ in 0..29 {
+    let (ana, ben) = (server.device().await, server.device().await);
+    for _ in 0..10 {
         assert_eq!(server.join(&ben, "AAAAAA").await, StatusCode::NOT_FOUND);
     }
     assert_eq!(
         server.join(&ben, "AAAAAA").await,
         StatusCode::TOO_MANY_REQUESTS
     );
+    assert_eq!(server.join(&ana, "AAAAAA").await, StatusCode::NOT_FOUND);
     server.pass(60);
     assert_eq!(server.join(&ben, "AAAAAA").await, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn one_address_cannot_block_the_others() {
+    let server = Server::new();
+    let register = async |address: &str| {
+        let request = Request::post("/v1/devices")
+            .header("x-real-ip", address)
+            .body(Body::empty())
+            .unwrap();
+        server
+            .router
+            .clone()
+            .oneshot(request)
+            .await
+            .unwrap()
+            .status()
+    };
+    for _ in 0..10 {
+        assert_eq!(register("192.0.2.1").await, StatusCode::CREATED);
+    }
+    assert_eq!(register("192.0.2.1").await, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(register("192.0.2.2").await, StatusCode::CREATED);
 }
 
 #[tokio::test]

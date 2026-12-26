@@ -4,12 +4,13 @@ use crate::push::Push;
 use crate::store::{self, CODE_SECONDS, Device, Join, Poke, Store};
 use axum::extract::{DefaultBodyLimit, FromRequestParts, State};
 use axum::http::request::Parts;
-use axum::http::{StatusCode, header};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use tower_http::timeout::TimeoutLayer;
@@ -18,7 +19,10 @@ use tower_http::trace::TraceLayer;
 const BODY_LIMIT: usize = 256 * 1024;
 const MAX_PLOTS: usize = 1_000;
 const GARDEN_CELLS: u16 = 91;
-const ATTEMPTS_PER_MINUTE: u32 = 30;
+/// Per minute: new phones from one address, code calls from one phone, and guesses from everyone.
+const REGISTRATIONS_PER_ADDRESS: u32 = 10;
+const CODE_CALLS_PER_DEVICE: u32 = 10;
+const GUESSES_IN_TOTAL: u32 = 300;
 const MAX_DAY_ML: u32 = 10_000;
 
 type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
@@ -28,7 +32,14 @@ pub struct App {
     store: Arc<Mutex<Store>>,
     push: Option<Push>,
     clock: Clock,
-    attempts: Arc<Mutex<(i64, u32)>>,
+    attempts: Arc<Mutex<Attempts>>,
+}
+
+/// What was tried in the current minute.
+#[derive(Default)]
+struct Attempts {
+    minute: i64,
+    counts: HashMap<String, u32>,
 }
 
 /// How a day is going. Nothing else about a person leaves their phone.
@@ -181,18 +192,20 @@ impl App {
         .map_err(ApiError::from)
     }
 
-    /// Keeps guessing codes and filling the disk slow.
-    // shortcut: one budget for all callers, make it per address when strangers use this server.
-    fn spend_attempt(&self) -> Result<(), ApiError> {
+    fn spend_attempt(&self, key: String, limit: u32) -> Result<(), ApiError> {
         let minute = self.now().div_euclid(60);
         let mut attempts = self.attempts.lock().unwrap_or_else(PoisonError::into_inner);
-        if attempts.0 != minute {
-            *attempts = (minute, 0);
+        if attempts.minute != minute {
+            *attempts = Attempts {
+                minute,
+                counts: HashMap::new(),
+            };
         }
-        if attempts.1 >= ATTEMPTS_PER_MINUTE {
+        let count = attempts.counts.entry(key).or_default();
+        if *count >= limit {
             return Err(ApiError::TooMany { wait_seconds: 60 });
         }
-        attempts.1 += 1;
+        *count += 1;
         Ok(())
     }
 }
@@ -220,8 +233,13 @@ async fn health(State(app): State<App>) -> Result<StatusCode, ApiError> {
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn register(State(app): State<App>) -> Result<Response, ApiError> {
-    app.spend_attempt()?;
+/// The reverse proxy has to set `X-Real-IP`, otherwise all callers count as one address.
+async fn register(State(app): State<App>, headers: HeaderMap) -> Result<Response, ApiError> {
+    let address = headers
+        .get("x-real-ip")
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default();
+    app.spend_attempt(format!("register {address}"), REGISTRATIONS_PER_ADDRESS)?;
     let token = store::new_token()?;
     let (saved, now) = (token.clone(), app.now());
     app.with_store(move |store| store.register(&saved, now))
@@ -235,7 +253,7 @@ async fn forget(State(app): State<App>, device: Device) -> Result<StatusCode, Ap
 }
 
 async fn invite(State(app): State<App>, device: Device) -> Result<Response, ApiError> {
-    app.spend_attempt()?;
+    app.spend_attempt(format!("code {}", device.id), CODE_CALLS_PER_DEVICE)?;
     let code = store::new_code()?;
     let (saved, now) = (code.clone(), app.now());
     if !app
@@ -253,7 +271,8 @@ async fn join(
     device: Device,
     Json(request): Json<JoinRequest>,
 ) -> Result<StatusCode, ApiError> {
-    app.spend_attempt()?;
+    app.spend_attempt(format!("code {}", device.id), CODE_CALLS_PER_DEVICE)?;
+    app.spend_attempt("guess".to_owned(), GUESSES_IN_TOTAL)?;
     let code = request.code.trim().to_ascii_uppercase();
     let now = app.now();
     match app
