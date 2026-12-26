@@ -1,0 +1,27 @@
+name: fleureau
+
+services:
+  api:
+    build: .
+    image: fleureau-be
+    environment:
+      FCM_SERVICE_ACCOUNT_FILE: ${FCM_SERVICE_ACCOUNT_FILE:-}
+      RUST_LOG: ${RUST_LOG:-info,tower_http::trace=debug,tower_http::trace::on_request=off,tower_http::trace::on_eos=off}
+    ports:
+      - '127.0.0.1:${FLEUREAU_PORT:-3001}:8080'
+    volumes:
+      - data:/data
+      - ./secrets:/secrets:ro
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    mem_limit: 128m
+    pids_limit: 64
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: { max-size: 5m, max-file: '3' }
+
+volumes:
+  data:
