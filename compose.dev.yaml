@@ -1,0 +1,18 @@
+name: fleureau-dev
+
+services:
+  cargo:
+    build:
+      context: .
+      target: dev
+    volumes:
+      - .:/app
+      - registry:/usr/local/cargo/registry
+      - target:/app/target
+    entrypoint: [cargo]
+    cpus: 8
+    mem_limit: 4g
+
+volumes:
+  registry:
+  target:
