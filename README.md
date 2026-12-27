@@ -6,7 +6,7 @@ Rust, axum and SQLite in one container.
 
 ## What it stores
 
-- Per phone: a nickname, the chosen animal, today's amount and target, the streak, the time of the last drink, and optionally a push token. There are no accounts. A phone is known by a random token, and only its SHA-256 hash is stored.
+- Per phone: a nickname, the chosen animal, today's amount and target, the streak, the time of the last drink, and optionally the Firebase installation ID of the app, sent as `push_token`. There are no accounts. A phone is known by a random token, and only its SHA-256 hash is stored.
 - Per couple: the plots of the shared garden.
 
 It never receives drink history or the symptom diary, and rejects fields it does not know. When one of the two leaves, everything they shared is deleted. A phone that never paired is forgotten after a day.
