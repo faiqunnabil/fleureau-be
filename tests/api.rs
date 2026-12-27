@@ -362,6 +362,8 @@ async fn nonsense_is_refused() {
         ("animal", json!("a b")),
         ("drunk_ml", json!(10_001)),
         ("drunk_ml", json!(-1)),
+        ("day_ends_at", json!(i64::MAX)),
+        ("last_drink_at", json!(-1)),
         ("note", json!("secret")),
     ] {
         let mut body = request(json!({}));

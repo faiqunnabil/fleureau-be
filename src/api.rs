@@ -25,7 +25,7 @@ const GARDEN_CELLS: u16 = 91;
 const REGISTRATIONS_PER_ADDRESS: u32 = 120;
 const CODE_CALLS_PER_DEVICE: u32 = 10;
 const GUESSES_PER_ADDRESS: u32 = 600;
-const GUESSES_IN_TOTAL: u32 = 3_000;
+const GUESSES_IN_TOTAL: u32 = 30_000;
 const MAX_DAY_ML: u32 = 10_000;
 
 type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
@@ -352,6 +352,12 @@ fn check(request: &SyncRequest, now: i64) -> Result<(), &'static str> {
     }
     if status.drunk_ml > MAX_DAY_ML || status.target_ml > MAX_DAY_ML || status.streak > 100_000 {
         return Err("status");
+    }
+    let soon = 0..=now + 2 * 24 * 60 * 60;
+    if !soon.contains(&status.day_ends_at)
+        || status.last_drink_at.is_some_and(|at| !soon.contains(&at))
+    {
+        return Err("time");
     }
     if request
         .push_token
