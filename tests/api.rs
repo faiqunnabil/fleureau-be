@@ -375,7 +375,7 @@ async fn nonsense_is_refused() {
         ("month", json!("2199-01")),
         ("month", json!("26-12")),
         ("month", json!("2026-1é")),
-        ("cell", json!(91)),
+        ("cell", json!(500)),
         ("item", json!("iris")),
         ("item", json!("")),
         ("fullness", json!(4)),

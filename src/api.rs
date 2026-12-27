@@ -19,7 +19,8 @@ use tower_http::trace::TraceLayer;
 
 const BODY_LIMIT: usize = 256 * 1024;
 const MAX_PLOTS: usize = 1_000;
-const GARDEN_CELLS: u16 = 91;
+/// More than the app uses, so that a new land does not need a new server.
+const GARDEN_CELLS: u16 = 500;
 /// Attempts per minute. Carriers put thousands of phones behind one IPv4 address, so only the limit
 /// per phone is tight. With 2^30 codes, the total only has to stop a crowd.
 const REGISTRATIONS_PER_ADDRESS: u32 = 120;
