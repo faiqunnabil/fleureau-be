@@ -114,3 +114,7 @@ deploy/        nginx snippet
 ## Changelog
 
 See [CHANGELOG.md](CHANGELOG.md).
+
+## License
+
+[MIT](LICENSE). The name "Fleureau" is not covered: please give a changed version that you publish another name.
