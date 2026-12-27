@@ -57,7 +57,7 @@ impl Push {
         let access = self.account.token(&[SCOPE]).await?;
         let message = json!({
             "message": {
-                "token": push_token,
+                "fid": push_token,
                 "data": { "type": "poke" },
                 "android": { "priority": "HIGH", "ttl": "1800s" }
             }
