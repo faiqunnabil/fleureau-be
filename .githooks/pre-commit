@@ -1,0 +1,2 @@
+#!/bin/sh
+exec docker compose -f compose.dev.yaml run --rm -T cargo fmt --check
