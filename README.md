@@ -38,7 +38,9 @@ docker compose up --build --wait
 curl -i http://127.0.0.1:3001/healthz
 ```
 
-The port is only open on the machine itself. [`deploy/nginx-fleureau.conf`](deploy/nginx-fleureau.conf) serves it under a subpath; TLS has to end at the proxy.
+The port is only open on the machine itself. [`deploy/nginx-fleureau.conf`](deploy/nginx-fleureau.conf) serves it under a subpath; TLS has to end at the proxy. If that proxy sits behind another one, fill in the two `real_ip` lines, otherwise all phones count as one caller.
+
+The machine that runs it does not have to build it: `docker save fleureau-be | gzip | ssh host 'gunzip | docker load'`, then `docker compose up -d --no-build --wait`.
 
 Settings are listed in [`.env.example`](.env.example). Back up the `data` volume if you want to keep pairings after losing the machine. Without a backup, the phones keep their own data and only need to pair again.
 
