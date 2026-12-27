@@ -20,10 +20,11 @@ use tower_http::trace::TraceLayer;
 const BODY_LIMIT: usize = 256 * 1024;
 const MAX_PLOTS: usize = 1_000;
 const GARDEN_CELLS: u16 = 91;
-/// Attempts per minute. With 2^30 codes, the total only has to stop a crowd.
-const REGISTRATIONS_PER_ADDRESS: u32 = 10;
+/// Attempts per minute. Carriers put thousands of phones behind one IPv4 address, so only the limit
+/// per phone is tight. With 2^30 codes, the total only has to stop a crowd.
+const REGISTRATIONS_PER_ADDRESS: u32 = 120;
 const CODE_CALLS_PER_DEVICE: u32 = 10;
-const GUESSES_PER_ADDRESS: u32 = 20;
+const GUESSES_PER_ADDRESS: u32 = 600;
 const GUESSES_IN_TOTAL: u32 = 3_000;
 const MAX_DAY_ML: u32 = 10_000;
 

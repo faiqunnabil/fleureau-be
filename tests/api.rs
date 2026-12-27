@@ -170,7 +170,7 @@ async fn one_address_cannot_block_the_others() {
             .unwrap()
             .status()
     };
-    for _ in 0..10 {
+    for _ in 0..120 {
         assert_eq!(register("192.0.2.1").await, StatusCode::CREATED);
     }
     assert_eq!(register("192.0.2.1").await, StatusCode::TOO_MANY_REQUESTS);
@@ -179,7 +179,7 @@ async fn one_address_cannot_block_the_others() {
         StatusCode::TOO_MANY_REQUESTS
     );
     assert_eq!(register("192.0.2.2").await, StatusCode::CREATED);
-    for last in 0..10 {
+    for last in 0..120 {
         assert_eq!(
             register(&format!("2001:db8::{last}")).await,
             StatusCode::CREATED
