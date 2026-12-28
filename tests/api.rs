@@ -345,6 +345,37 @@ async fn phones_that_never_paired_are_forgotten() {
 }
 
 #[tokio::test]
+async fn strangers_cannot_fill_the_disk() {
+    let server = Server::new();
+    let (ana, _) = server.couple().await;
+    for _ in 2..1_000 {
+        server.pass(1);
+        server.device().await;
+    }
+    let (status, body) = server.post("/v1/devices", "", json!({})).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(body["error"], "full");
+    server.sync(&ana, json!({})).await;
+
+    server.pass(25 * 60 * 60);
+    server.device().await;
+}
+
+#[tokio::test]
+async fn one_phone_cannot_sync_without_end() {
+    let server = Server::new();
+    let (ana, ben) = server.couple().await;
+    for _ in 0..60 {
+        server.sync(&ana, json!({})).await;
+    }
+    let (status, _) = server.post("/v1/sync", &ana, request(json!({}))).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    server.sync(&ben, json!({})).await;
+    server.pass(60);
+    server.sync(&ana, json!({})).await;
+}
+
+#[tokio::test]
 async fn nonsense_is_refused() {
     let server = Server::new();
     let (ana, _) = server.couple().await;

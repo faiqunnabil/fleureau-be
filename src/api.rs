@@ -27,6 +27,8 @@ const REGISTRATIONS_PER_ADDRESS: u32 = 120;
 const CODE_CALLS_PER_DEVICE: u32 = 10;
 const GUESSES_PER_ADDRESS: u32 = 600;
 const GUESSES_IN_TOTAL: u32 = 30_000;
+/// The app needs about 20 a minute while it waits for a partner.
+const SYNCS_PER_DEVICE: u32 = 60;
 const MAX_DAY_ML: u32 = 10_000;
 
 type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
@@ -113,6 +115,7 @@ pub enum ApiError {
     WrongCode,
     AlreadyPaired,
     NotPaired,
+    Full,
     TooMany { wait_seconds: i64 },
     Internal(String),
 }
@@ -125,6 +128,7 @@ impl IntoResponse for ApiError {
             Self::WrongCode => (StatusCode::NOT_FOUND, "wrong_code", None),
             Self::AlreadyPaired => (StatusCode::CONFLICT, "already_paired", None),
             Self::NotPaired => (StatusCode::CONFLICT, "not_paired", None),
+            Self::Full => (StatusCode::SERVICE_UNAVAILABLE, "full", None),
             Self::TooMany { wait_seconds } => {
                 let body = Json(json!({ "error": "too_soon", "wait_seconds": wait_seconds }));
                 let retry = [(header::RETRY_AFTER, wait_seconds.to_string())];
@@ -257,8 +261,13 @@ async fn register(State(app): State<App>, headers: HeaderMap) -> Result<Response
     app.spend_attempt(format!("register {network}"), REGISTRATIONS_PER_ADDRESS)?;
     let token = store::new_token()?;
     let (saved, now) = (token.clone(), app.now());
-    app.with_store(move |store| store.register(&saved, now))
-        .await?;
+    if !app
+        .with_store(move |store| store.register(&saved, now))
+        .await?
+    {
+        tracing::warn!("no room for another device");
+        return Err(ApiError::Full);
+    }
     Ok((StatusCode::CREATED, Json(json!({ "token": token }))).into_response())
 }
 
@@ -308,6 +317,7 @@ async fn sync(
     device: Device,
     Json(request): Json<SyncRequest>,
 ) -> Result<Json<SyncResponse>, ApiError> {
+    app.spend_attempt(format!("sync {}", device.id), SYNCS_PER_DEVICE)?;
     let now = app.now();
     check(&request, now).map_err(ApiError::Invalid)?;
     app.with_store(move |store| store.sync(device, &request, now))
