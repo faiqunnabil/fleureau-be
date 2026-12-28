@@ -66,6 +66,15 @@ impl Server {
         body["token"].as_str().unwrap().to_owned()
     }
 
+    async fn register(&self, address: &str) -> StatusCode {
+        let request = Request::post("/v1/devices")
+            .header("x-real-ip", address)
+            .body(Body::empty())
+            .unwrap();
+        let response = self.router.clone().oneshot(request).await.unwrap();
+        response.status()
+    }
+
     async fn code(&self, token: &str) -> String {
         let (status, body) = self.post("/v1/invites", token, json!({})).await;
         assert_eq!(status, StatusCode::CREATED);
@@ -157,20 +166,8 @@ async fn guessing_codes_is_slowed_down() {
 #[tokio::test]
 async fn one_address_cannot_block_the_others() {
     let server = Server::new();
-    let register = async |address: &str| {
-        let request = Request::post("/v1/devices")
-            .header("x-real-ip", address)
-            .body(Body::empty())
-            .unwrap();
-        server
-            .router
-            .clone()
-            .oneshot(request)
-            .await
-            .unwrap()
-            .status()
-    };
-    for _ in 0..120 {
+    let register = async |address: &str| server.register(address).await;
+    for _ in 0..50 {
         assert_eq!(register("192.0.2.1").await, StatusCode::CREATED);
     }
     assert_eq!(register("192.0.2.1").await, StatusCode::TOO_MANY_REQUESTS);
@@ -179,7 +176,7 @@ async fn one_address_cannot_block_the_others() {
         StatusCode::TOO_MANY_REQUESTS
     );
     assert_eq!(register("192.0.2.2").await, StatusCode::CREATED);
-    for last in 0..120 {
+    for last in 0..50 {
         assert_eq!(
             register(&format!("2001:db8::{last}")).await,
             StatusCode::CREATED
@@ -348,9 +345,9 @@ async fn phones_that_never_paired_are_forgotten() {
 async fn strangers_cannot_fill_the_disk() {
     let server = Server::new();
     let (ana, _) = server.couple().await;
-    for _ in 2..1_000 {
-        server.pass(1);
-        server.device().await;
+    for stranger in 2..1_000 {
+        let address = format!("192.0.2.{}", stranger / 50);
+        assert_eq!(server.register(&address).await, StatusCode::CREATED);
     }
     let (status, body) = server.post("/v1/devices", "", json!({})).await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);

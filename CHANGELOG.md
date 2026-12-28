@@ -6,7 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Security
 
-- At most 1,000 phones can be registered, so strangers cannot fill the disk. Phones that never paired still make room after a day.
+- At most 1,000 phones can be registered, and 50 a day from one network, so strangers cannot fill the disk. Phones that never paired still make room after a day.
 - A phone can sync at most 60 times a minute.
 
 ## [0.1.0] - 2026-12-27

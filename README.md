@@ -60,7 +60,7 @@ Back up the `data` volume if you want to keep pairings after losing the machine.
 - Drink history and the symptom diary are never received, and requests with unknown fields are rejected.
 - A phone is known by a random token. Only its SHA-256 hash is stored.
 - When one of the two leaves, everything they shared is deleted. A phone that never paired is forgotten after a day.
-- At most 1,000 phones can be registered, and each can sync 60 times a minute.
+- At most 1,000 phones can be registered, 50 a day from one network, and each can sync 60 times a minute.
 - Pairing attempts are limited to 10 a minute per phone. The limits per address are looser, because mobile carriers put many phones behind one address.
 - The container runs without root, without capabilities, and on a read-only file system.
 
