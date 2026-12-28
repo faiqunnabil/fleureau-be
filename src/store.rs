@@ -8,6 +8,8 @@ use std::path::Path;
 pub const CODE_SECONDS: i64 = 10 * 60;
 pub const POKE_SECONDS: i64 = 30 * 60;
 const FORGET_UNPAIRED_SECONDS: i64 = 24 * 60 * 60;
+/// Keeps strangers from filling the disk: a couple can store about 2 MB of garden.
+const MAX_DEVICES: i64 = 1_000;
 /// Letters and digits that are hard to mistake for each other.
 const CODE_ALPHABET: &[u8; 32] = b"23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 
@@ -94,16 +96,18 @@ impl Store {
             .map(|_| ())
     }
 
-    pub fn register(&mut self, token: &str, now: i64) -> Result<()> {
+    /// Returns false when there is no room for another device.
+    pub fn register(&mut self, token: &str, now: i64) -> Result<bool> {
         self.connection.execute(
             "DELETE FROM device WHERE couple_id IS NULL AND seen_at < ?1",
             [now - FORGET_UNPAIRED_SECONDS],
         )?;
-        self.connection.execute(
-            "INSERT INTO device (token_hash, seen_at) VALUES (?1, ?2)",
-            params![hash(token), now],
+        let added = self.connection.execute(
+            "INSERT INTO device (token_hash, seen_at)
+             SELECT ?1, ?2 WHERE (SELECT count(*) FROM device) < ?3",
+            params![hash(token), now, MAX_DEVICES],
         )?;
-        Ok(())
+        Ok(added == 1)
     }
 
     pub fn authenticate(&mut self, token: &str, now: i64) -> Result<Option<Device>> {

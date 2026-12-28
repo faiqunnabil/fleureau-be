@@ -21,12 +21,16 @@ const BODY_LIMIT: usize = 256 * 1024;
 const MAX_PLOTS: usize = 1_000;
 /// More than the app uses, so that a new land does not need a new server.
 const GARDEN_CELLS: u16 = 500;
+/// Phones that one network can register in a day, so that a stranger cannot take every place at once.
+const REGISTRATIONS_PER_ADDRESS: u32 = 50;
 /// Attempts per minute. Carriers put thousands of phones behind one IPv4 address, so only the limit
 /// per phone is tight. With 2^30 codes, the total only has to stop a crowd.
-const REGISTRATIONS_PER_ADDRESS: u32 = 120;
 const CODE_CALLS_PER_DEVICE: u32 = 10;
 const GUESSES_PER_ADDRESS: u32 = 600;
 const GUESSES_IN_TOTAL: u32 = 30_000;
+/// The app needs about 20 a minute while it waits for a partner.
+const SYNCS_PER_DEVICE: u32 = 60;
+const DAY_SECONDS: i64 = 24 * 60 * 60;
 const MAX_DAY_ML: u32 = 10_000;
 
 type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
@@ -37,12 +41,13 @@ pub struct App {
     push: Option<Push>,
     clock: Clock,
     attempts: Arc<Mutex<Attempts>>,
+    registrations: Arc<Mutex<Attempts>>,
 }
 
-/// What was tried in the current minute.
+/// What was tried in the current minute or day.
 #[derive(Default)]
 struct Attempts {
-    minute: i64,
+    window: i64,
     counts: HashMap<String, u32>,
 }
 
@@ -113,6 +118,7 @@ pub enum ApiError {
     WrongCode,
     AlreadyPaired,
     NotPaired,
+    Full,
     TooMany { wait_seconds: i64 },
     Internal(String),
 }
@@ -125,6 +131,7 @@ impl IntoResponse for ApiError {
             Self::WrongCode => (StatusCode::NOT_FOUND, "wrong_code", None),
             Self::AlreadyPaired => (StatusCode::CONFLICT, "already_paired", None),
             Self::NotPaired => (StatusCode::CONFLICT, "not_paired", None),
+            Self::Full => (StatusCode::SERVICE_UNAVAILABLE, "full", None),
             Self::TooMany { wait_seconds } => {
                 let body = Json(json!({ "error": "too_soon", "wait_seconds": wait_seconds }));
                 let retry = [(header::RETRY_AFTER, wait_seconds.to_string())];
@@ -158,6 +165,7 @@ impl App {
             push,
             clock,
             attempts: Arc::default(),
+            registrations: Arc::default(),
         }
     }
 
@@ -197,21 +205,33 @@ impl App {
     }
 
     fn spend_attempt(&self, key: String, limit: u32) -> Result<(), ApiError> {
-        let minute = self.now().div_euclid(60);
-        let mut attempts = self.attempts.lock().unwrap_or_else(PoisonError::into_inner);
-        if attempts.minute != minute {
-            *attempts = Attempts {
-                minute,
-                counts: HashMap::new(),
-            };
-        }
-        let count = attempts.counts.entry(key).or_default();
-        if *count >= limit {
-            return Err(ApiError::TooMany { wait_seconds: 60 });
-        }
-        *count += 1;
-        Ok(())
+        spend(&self.attempts, 60, self.now(), key, limit)
     }
+}
+
+fn spend(
+    attempts: &Mutex<Attempts>,
+    window_seconds: i64,
+    now: i64,
+    key: String,
+    limit: u32,
+) -> Result<(), ApiError> {
+    let window = now.div_euclid(window_seconds);
+    let mut attempts = attempts.lock().unwrap_or_else(PoisonError::into_inner);
+    if attempts.window != window {
+        *attempts = Attempts {
+            window,
+            counts: HashMap::new(),
+        };
+    }
+    let count = attempts.counts.entry(key).or_default();
+    if *count >= limit {
+        return Err(ApiError::TooMany {
+            wait_seconds: window_seconds - now.rem_euclid(window_seconds),
+        });
+    }
+    *count += 1;
+    Ok(())
 }
 
 impl FromRequestParts<App> for Device {
@@ -253,12 +273,23 @@ fn network(headers: &HeaderMap) -> String {
 }
 
 async fn register(State(app): State<App>, headers: HeaderMap) -> Result<Response, ApiError> {
-    let network = network(&headers);
-    app.spend_attempt(format!("register {network}"), REGISTRATIONS_PER_ADDRESS)?;
+    let now = app.now();
+    spend(
+        &app.registrations,
+        DAY_SECONDS,
+        now,
+        network(&headers),
+        REGISTRATIONS_PER_ADDRESS,
+    )?;
     let token = store::new_token()?;
-    let (saved, now) = (token.clone(), app.now());
-    app.with_store(move |store| store.register(&saved, now))
-        .await?;
+    let saved = token.clone();
+    if !app
+        .with_store(move |store| store.register(&saved, now))
+        .await?
+    {
+        tracing::warn!("no room for another device");
+        return Err(ApiError::Full);
+    }
     Ok((StatusCode::CREATED, Json(json!({ "token": token }))).into_response())
 }
 
@@ -308,6 +339,7 @@ async fn sync(
     device: Device,
     Json(request): Json<SyncRequest>,
 ) -> Result<Json<SyncResponse>, ApiError> {
+    app.spend_attempt(format!("sync {}", device.id), SYNCS_PER_DEVICE)?;
     let now = app.now();
     check(&request, now).map_err(ApiError::Invalid)?;
     app.with_store(move |store| store.sync(device, &request, now))
@@ -354,7 +386,7 @@ fn check(request: &SyncRequest, now: i64) -> Result<(), &'static str> {
     if status.drunk_ml > MAX_DAY_ML || status.target_ml > MAX_DAY_ML || status.streak > 100_000 {
         return Err("status");
     }
-    let soon = 0..=now + 2 * 24 * 60 * 60;
+    let soon = 0..=now + 2 * DAY_SECONDS;
     if !soon.contains(&status.day_ends_at)
         || status.last_drink_at.is_some_and(|at| !soon.contains(&at))
     {
